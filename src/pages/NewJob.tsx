@@ -57,13 +57,7 @@ export default function NewJob() {
     }
     // Job baru dan pemotongan kuota masuk ke store yang sama dalam satu langkah.
     const job = createJob({ project: 'Podcast #214', platform, resolution: selected.key, minutes: quota })
-    const query = new URLSearchParams({
-      platform,
-      resolution: selected.key,
-      cost: String(quota),
-      clip: '0',
-    })
-    navigate(`/job/${job.id}?${query.toString()}`)
+    navigate(`/job/${job.id}`)
   }
 
   return (

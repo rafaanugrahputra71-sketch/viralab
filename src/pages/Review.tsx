@@ -23,7 +23,7 @@ const MIN_TRIM = 6
 const HOOK_SHARE = 0.18
 const CTA_SHARE = 0.18
 
-type EditState = { inPoint: number; outPoint: number; hookIndex: number }
+type EditState = { inPoint: number; outPoint: number }
 type RenderSnap = EditState & { vScore: number }
 
 function fmt(seconds: number) {
@@ -32,11 +32,11 @@ function fmt(seconds: number) {
 }
 
 function baseEdit(clip: Clip): EditState {
-  return { inPoint: 0, outPoint: clip.seconds, hookIndex: 0 }
+  return { inPoint: 0, outPoint: clip.seconds }
 }
 
 function projectedScore(clip: Clip, edit: EditState) {
-  const moment = clip.hookMoments[edit.hookIndex] ?? clip.hookMoments[0]
+  const moment = clip.hookMoments[OUTPUT.hookIndex] ?? clip.hookMoments[0]
   const length = edit.outPoint - edit.inPoint
   let trim = 0
   if (length < 15) trim -= 0.05
@@ -58,7 +58,7 @@ function baseSnap(clip: Clip): RenderSnap {
 }
 
 function isSameEdit(a: EditState, b: EditState) {
-  return a.inPoint === b.inPoint && a.outPoint === b.outPoint && a.hookIndex === b.hookIndex
+  return a.inPoint === b.inPoint && a.outPoint === b.outPoint
 }
 
 function signed(value: number, digits: number) {
@@ -70,7 +70,8 @@ function round1(value: number) {
   return Math.round(value * 10) / 10
 }
 
-const STORE_KEY = 'viralab.review.clips.v1'
+// State trim/render disimpan per job supaya membuka job lain tidak menimpanya.
+const STORE_PREFIX = 'viralab.review.clips.v1.'
 
 type StoredState = {
   edits?: Record<string, Partial<EditState>>
@@ -84,31 +85,35 @@ function clampEdit(clip: Clip, raw: Partial<EditState> | undefined): EditState {
   const inPoint = round1(Math.min(Math.max(0, rawIn), clip.seconds - MIN_TRIM))
   const rawOut = typeof raw.outPoint === 'number' && Number.isFinite(raw.outPoint) ? raw.outPoint : base.outPoint
   const outPoint = round1(Math.min(Math.max(inPoint + MIN_TRIM, rawOut), clip.seconds))
-  return { inPoint, outPoint, hookIndex: OUTPUT.hookIndex }
+  return { inPoint, outPoint }
 }
 
-// Klip yang ditinjau mengikuti job: judul, skor, QC, dan platform datang dari store job,
-// sedangkan berkas pratinjau/hook/caption tetap memakai aset contoh yang ditunjuk `preview`.
-function clipsForJob(job: Job | undefined): Clip[] {
-  if (!job || job.clips.length === 0) return CLIPS
-  return job.clips.map((item, position) => {
-    const source = CLIPS[item.preview ?? position % CLIPS.length] ?? CLIPS[0]
-    return {
-      ...source,
-      id: item.id,
-      index: position + 1,
-      title: item.title,
-      vScore: item.v,
-      qc: item.qc,
-      platform: item.platform,
-    }
+// Hanya klip job yang punya file pratinjau bisa ditinjau. Judul, skor, QC, dan platform
+// datang dari job; video/hook/caption memakai berkas contoh yang ditunjuk `preview`.
+function clipsForJob(job: Job): Clip[] {
+  return job.clips.flatMap((item) => {
+    const source = item.preview === null ? undefined : CLIPS[item.preview]
+    if (!source) return []
+    return [
+      {
+        ...source,
+        id: item.id,
+        title: item.title,
+        vScore: item.v,
+        qc: item.qc,
+        platform: job.platform,
+      },
+    ]
   })
 }
 
-function loadState(clips: Clip[]): { edits: Record<string, EditState>; renders: Record<string, RenderSnap> } {
+function loadState(
+  storeKey: string,
+  clips: Clip[],
+): { edits: Record<string, EditState>; renders: Record<string, RenderSnap> } {
   const state = { edits: {} as Record<string, EditState>, renders: {} as Record<string, RenderSnap> }
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(STORE_KEY) ?? '{}') as StoredState
+    const parsed = JSON.parse(window.localStorage.getItem(storeKey) ?? '{}') as StoredState
     for (const clip of clips) {
       const storedEdit = parsed.edits?.[clip.id]
       if (storedEdit) state.edits[clip.id] = clampEdit(clip, storedEdit)
@@ -121,29 +126,59 @@ function loadState(clips: Clip[]): { edits: Record<string, EditState>; renders: 
   return state
 }
 
+function ReviewUnavailable({ jobId, found }: { jobId: string; found: boolean }) {
+  return (
+    <>
+      <MarketingNav cta="Dashboard" />
+      <main className="wrap" id="main">
+        <Link to="/app/library" className="tiny muted">
+          ← Library
+        </Link>
+        <h1 className="h2" style={{ marginTop: 8, fontSize: 26 }}>
+          Klip ini tidak punya pratinjau.
+        </h1>
+        <p className="tiny muted" style={{ marginTop: 4 }}>
+          {found
+            ? `Job ${jobId} hanya berisi klip arsip tanpa file pratinjau di prototipe ini.`
+            : `Job ${jobId} tidak ditemukan di peramban ini.`}
+        </p>
+        <Link to="/app/library" className="btn btn-primary" style={{ marginTop: 14 }}>
+          Buka Library
+        </Link>
+      </main>
+    </>
+  )
+}
+
 export default function Review() {
   usePageMeta(
     'Review klip · Viralab',
-    'Tinjau tiga klip, atur potongan, salin caption, dan unduh MP4 1080×1920.',
+    'Tinjau klip job, atur potongan, salin caption, dan unduh MP4 1080×1920.',
   )
   const { id } = useParams()
-  const [params, setParams] = useSearchParams()
-  const jobId = id ?? 'vlb-9f1'
+  const jobId = id ?? ''
   const job = readJobs().find((item) => item.id === jobId)
-  const clips = clipsForJob(job)
+  const clips = job ? clipsForJob(job) : []
+  if (!job || clips.length === 0) {
+    return <ReviewUnavailable jobId={jobId} found={Boolean(job)} />
+  }
+  return <ReviewBody key={job.id} job={job} clips={clips} />
+}
+
+function ReviewBody({ job, clips }: { job: Job; clips: Clip[] }) {
+  const [params, setParams] = useSearchParams()
   const requestedClip = Number(params.get('clip') ?? 0)
-  const initialClip = Number.isFinite(requestedClip)
+  const selected = Number.isFinite(requestedClip)
     ? Math.min(clips.length - 1, Math.max(0, Math.trunc(requestedClip)))
     : 0
-  const [stored] = useState(() => loadState(clips))
-  const [selected, setSelected] = useState(initialClip)
+  const storeKey = `${STORE_PREFIX}${job.id}`
+  const [stored] = useState(() => loadState(storeKey, clips))
   const [edits, setEdits] = useState<Record<string, EditState>>(stored.edits)
   const [renders, setRenders] = useState<Record<string, RenderSnap>>(stored.renders)
   const [lastDiff, setLastDiff] = useState<{ clipId: string; prev: RenderSnap; next: RenderSnap } | null>(null)
   const [dragging, setDragging] = useState<'in' | 'out' | null>(null)
   const [template, setTemplate] = useState(clips[0].template)
   const [caption, setCaption] = useState('bold-pop')
-  const [platform, setPlatform] = useState(params.get('platform') ?? clips[0].platform)
   const [rendering, setRendering] = useState(false)
   const { toast, notify } = useToast(2600)
   const [playing, setPlaying] = useState(false)
@@ -153,37 +188,28 @@ export default function Review() {
   useEffect(() => {
     try {
       if (!Object.keys(edits).length && !Object.keys(renders).length) {
-        window.localStorage.removeItem(STORE_KEY)
+        window.localStorage.removeItem(storeKey)
         return
       }
-      window.localStorage.setItem(STORE_KEY, JSON.stringify({ edits, renders }))
+      window.localStorage.setItem(storeKey, JSON.stringify({ edits, renders }))
     } catch {
       // localStorage penuh atau diblokir: state tetap berjalan di memori.
     }
-  }, [edits, renders])
+  }, [edits, renders, storeKey])
 
-  const clipParam = params.get('clip')
-
-  // URL adalah sumber pilihan klip: tautan ?clip= dan tombol back/forward selalu sinkron.
-  useEffect(() => {
-    if (clipParam === null) return
-    const next = Number(clipParam)
-    if (!Number.isFinite(next)) return
-    setSelected(Math.min(clips.length - 1, Math.max(0, Math.trunc(next))))
-  }, [clipParam, clips.length])
-
-  const clip = clips[Math.min(selected, clips.length - 1)]
+  // URL adalah satu-satunya sumber pilihan klip, jadi tautan ?clip= dan back/forward sinkron.
+  const clip = clips[selected]
   const draft = edits[clip.id] ?? baseEdit(clip)
   const applied = renders[clip.id] ?? baseSnap(clip)
   const draftScore = projectedScore(clip, draft)
   const dirty = !isSameEdit(draft, applied)
   const draftLength = draft.outPoint - draft.inPoint
-  const hookMoment = clip.hookMoments[draft.hookIndex] ?? clip.hookMoments[0]
-  const hook = clip.hookVariants[draft.hookIndex]
+  const hookMoment = clip.hookMoments[OUTPUT.hookIndex] ?? clip.hookMoments[0]
+  const hook = clip.hookVariants[OUTPUT.hookIndex]
   const diff = lastDiff && lastDiff.clipId === clip.id ? lastDiff : null
   const hasSaved =
     Object.keys(renders).length > 0 || clips.some((c) => !isSameEdit(edits[c.id] ?? baseEdit(c), baseEdit(c)))
-  const clipCost = Number(params.get('cost')) || 62
+  const clipCost = job.minutes
   const quotaLeft = Math.max(0, QUOTA_LIMIT - readQuotaUsed())
 
   const hookEnd = draft.inPoint + draftLength * HOOK_SHARE
@@ -235,7 +261,6 @@ export default function Review() {
   }
 
   function selectClip(index: number) {
-    setSelected(index)
     const next = new URLSearchParams(params)
     next.set('clip', String(index))
     setParams(next, { replace: true })
@@ -325,15 +350,15 @@ export default function Review() {
       <main className="wrap" id="main">
         <div className="page-head">
           <div>
-            <Link to={`/job/${jobId}`} className="tiny muted">
+            <Link to={`/job/${job.id}`} className="tiny muted">
               ← Progres job
             </Link>
             <h1 className="h2" style={{ marginTop: 8, fontSize: 26 }}>
-              Tiga klip, sudah diedit.
+              {clips.length} klip, sudah diedit.
             </h1>
             <p className="tiny muted" style={{ marginTop: 4 }}>
-              Job {jobId} · {job?.project ?? 'Podcast #214'} · {OUTPUT.key} · {platform} · lane priority · selesai
-              9:41 dari estimasi 11:00
+              Job {job.id} · {job.project} · {OUTPUT.key} · {job.platform} · lane priority · selesai 9:41 dari
+              estimasi 11:00
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -355,9 +380,8 @@ export default function Review() {
           <section>
             <div className="clip-grid">
               {clips.map((c, i) => {
-                const cardDraft = edits[c.id] ?? baseEdit(c)
                 const cardApplied = renders[c.id] ?? baseSnap(c)
-                const cardHook = c.hookVariants[cardDraft.hookIndex]
+                const cardHook = c.hookVariants[OUTPUT.hookIndex]
                 return (
                   <button
                     key={c.id}
@@ -472,9 +496,7 @@ export default function Review() {
                     onPause={() => setPlaying(false)}
                   />
                   <div className="player-moment">
-                    <span>
-                      Hook {draft.hookIndex + 1}/3
-                    </span>
+                    <span>Hook {OUTPUT.hookIndex + 1}/3</span>
                     <span>momen {fmt(hookMoment.at)}</span>
                   </div>
                   <div className="player-hook">{hook}</div>
@@ -690,18 +712,11 @@ export default function Review() {
                   </select>
                 </div>
 
-                <div>
-                  <div className="field-inline" style={{ marginBottom: 6 }}>
-                    <span>Platform target</span>
-                    <span className="mono tiny muted">safe area</span>
-                  </div>
-                  <div className="seg">
-                    {['TikTok', 'Reels', 'Shorts'].map((p) => (
-                      <button key={p} className={platform === p ? 'on' : ''} onClick={() => setPlatform(p)}>
-                        {p}
-                      </button>
-                    ))}
-                  </div>
+                <div className="field-inline">
+                  <span>Platform job</span>
+                  <span className="mono tiny" style={{ color: 'var(--ink)' }}>
+                    {job.platform} · safe area caption
+                  </span>
                 </div>
 
                 <div className="notice">
@@ -757,18 +772,6 @@ export default function Review() {
                           {signed(diff.next.vScore - diff.prev.vScore, 2)}
                         </span>
                       </div>
-                      <div className="diff-row">
-                        <span>Momen hook</span>
-                        <span className="vals">
-                          {fmt(clip.hookMoments[diff.prev.hookIndex].at)} <span className="muted">→</span>{' '}
-                          {fmt(clip.hookMoments[diff.next.hookIndex].at)}
-                        </span>
-                        <span className="diff-delta">
-                          {diff.prev.hookIndex === diff.next.hookIndex
-                            ? 'tetap'
-                            : `kandidat ${diff.next.hookIndex + 1}`}
-                        </span>
-                      </div>
                     </div>
                   )}
 
@@ -788,7 +791,7 @@ export default function Review() {
                       <Icon name="captions" size={15} /> Salin caption
                     </button>
                     <button className="btn" onClick={downloadAll}>
-                      <Icon name="download" size={15} /> Unduh 3 klip
+                      <Icon name="download" size={15} /> Unduh {clips.length} klip
                     </button>
                   </div>
                 </div>

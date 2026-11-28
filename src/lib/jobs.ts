@@ -11,7 +11,6 @@ export type JobClip = {
   title: string
   v: number
   qc: ClipStatus
-  platform: string
   /** Indeks CLIPS yang punya file pratinjau; null untuk klip arsip. */
   preview: number | null
 }
@@ -236,7 +235,6 @@ function seedJobs(): Job[] {
         title,
         v,
         qc,
-        platform: seed.platform,
         preview: preview ?? null,
       })),
     }
@@ -304,7 +302,6 @@ export function createJob({ project, platform, resolution, minutes }: NewJobInpu
     title: clip.title,
     v: clip.vScore,
     qc: clip.qc,
-    platform,
     preview: index,
   }))
   const job: Job = { id, project, platform, resolution, minutes, createdAt, completedAt: null, clips }
@@ -356,7 +353,7 @@ export function listClips(jobs: Job[]): LibraryClip[] {
         project: job.project,
         v: clip.v,
         status: clip.qc,
-        platform: clip.platform,
+        platform: job.platform,
         when: whenLabel(job.createdAt),
         createdAt: job.createdAt,
         preview: clip.preview,

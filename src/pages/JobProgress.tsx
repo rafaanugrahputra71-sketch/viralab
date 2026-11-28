@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { CLIPS, STAGES } from '../data'
 import { Icon, MarketingNav } from '../components/ui'
 import { usePageMeta } from '../lib/meta'
@@ -15,11 +15,7 @@ export default function JobProgress() {
   )
 
   const { id } = useParams()
-  const jobId = id ?? 'vlb-9f1'
-  const [params] = useSearchParams()
-  const platform = params.get('platform') ?? 'TikTok'
-  const resolution = params.get('resolution') ?? '1080p'
-  const cost = params.get('cost')
+  const jobId = id ?? ''
   // Job yang sudah selesai tidak diulang dari 0% saat halamannya dibuka lagi.
   const [job] = useState(() => readJobs().find((item) => item.id === jobId))
   const [elapsed, setElapsed] = useState(() => (job?.completedAt ? TOTAL : 0))
@@ -58,7 +54,7 @@ export default function JobProgress() {
   const remaining = Math.max(0, TOTAL - elapsed)
   const pct = Math.round((elapsed / TOTAL) * 100)
   const clipOneReady = elapsed > STAGES[0].seconds + STAGES[1].seconds + 2
-  const reviewHref = `/review/${jobId}?platform=${encodeURIComponent(platform)}&resolution=${encodeURIComponent(resolution)}&clip=0${cost ? `&cost=${encodeURIComponent(cost)}` : ''}`
+  const reviewHref = `/review/${jobId}?clip=0`
 
   return (
     <>
@@ -77,8 +73,9 @@ export default function JobProgress() {
               {job?.project ?? 'Podcast #214'} — Retensi &amp; Hook
             </h1>
             <p className="tiny muted" style={{ marginTop: 4 }}>
-              Job {jobId} · YouTube · 1:02:14 · {resolution} · {platform}
-              {cost ? ` · ${cost} menit kuota` : ''} · sisa {Math.max(0, QUOTA_LIMIT - readQuotaUsed())} menit
+              Job {jobId} · YouTube · 1:02:14
+              {job ? ` · ${job.resolution} · ${job.platform} · ${job.minutes} menit kuota` : ''} · sisa{' '}
+              {Math.max(0, QUOTA_LIMIT - readQuotaUsed())} menit
             </p>
           </div>
           <div style={{ textAlign: 'right' }}>
