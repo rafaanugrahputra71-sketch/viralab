@@ -1,19 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import {
-  AI_QUALITY,
-  CLIPS,
-  DAILY_JOBS,
-  INVOICES,
-  KPIS,
-  LIBRARY,
-  PRICING,
-  STAGE_LATENCY,
-  TEAM,
-  TEMPLATES,
-} from '../data'
+import { AI_QUALITY, CLIPS, INVOICES, PRICING, STAGE_LATENCY, TEAM, TEMPLATES } from '../data'
 import { Brand, Icon } from '../components/ui'
 import type { IconName } from '../components/ui'
+import { buildKpis, jobsByDay, listClips, readJobs, subscribeJobs } from '../lib/jobs'
+import type { Job } from '../lib/jobs'
 import { QUOTA_LIMIT, quotaPct as quotaPercent, readQuotaUsed, resetQuota, subscribeQuota, writeQuotaUsed } from '../lib/quota'
 import { usePageMeta } from '../lib/meta'
 import { useToast } from '../lib/toast'
@@ -52,6 +43,7 @@ export default function Dashboard() {
   usePageMeta(`${meta.title} · Viralab`, meta.sub)
   const [period, setPeriod] = useState<'7' | '30'>('7')
   const [quotaUsed, setQuotaUsedState] = useState(readQuotaUsed)
+  const [jobs, setJobs] = useState(readJobs)
   const { toast, notify } = useToast(TOAST_MS)
   const quotaPct = quotaPercent(quotaUsed)
 
@@ -61,6 +53,8 @@ export default function Dashboard() {
 
   // Job baru memotong kuota dari modul yang sama; dashboard ikut menyegarkan.
   useEffect(() => subscribeQuota(setQuotaUsedState), [])
+  // Daftar job adalah sumber library dan KPI, jadi perubahan job ikut tersegarkan.
+  useEffect(() => subscribeJobs(setJobs), [])
 
   function resetDemoQuota() {
     setQuotaUsedState(resetQuota())
@@ -168,11 +162,11 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {tab === 'overview' && <Overview period={period} quotaUsed={quotaUsed} />}
-        {tab === 'library' && <Library />}
-        {tab === 'analytics' && <Analytics notify={notify} />}
+        {tab === 'overview' && <Overview period={period} quotaUsed={quotaUsed} jobs={jobs} />}
+        {tab === 'library' && <Library jobs={jobs} />}
+        {tab === 'analytics' && <Analytics notify={notify} jobs={jobs} />}
         {tab === 'templates' && <Templates notify={notify} />}
-        {tab === 'aiops' && <AiOps />}
+        {tab === 'aiops' && <AiOps jobs={jobs} />}
         {tab === 'team' && <Team notify={notify} />}
         {tab === 'billing' && (
           <Billing notify={notify} quotaUsed={quotaUsed} onTopUp={topUp} onResetQuota={resetDemoQuota} />
@@ -189,21 +183,12 @@ export default function Dashboard() {
   )
 }
 
-function Overview({ period, quotaUsed }: { period: '7' | '30'; quotaUsed: number }) {
-  // KPI kuota memakai angka tersimpan yang sama dengan rail dan Billing.
-  const quotaPct = quotaPercent(quotaUsed)
-  const kpis = KPIS.map((k) =>
-    k.label === 'Menit terpakai'
-      ? {
-          ...k,
-          value: quotaUsed.toLocaleString('id-ID'),
-          delta: `${quotaPct}%`,
-          note: `dari ${QUOTA_LIMIT.toLocaleString('id-ID')} kuota`,
-        }
-      : k,
-  )
-  const series = period === '7' ? DAILY_JOBS.slice(-7) : DAILY_JOBS
-  const seriesMax = Math.max(...series)
+function Overview({ period, quotaUsed, jobs }: { period: '7' | '30'; quotaUsed: number; jobs: Job[] }) {
+  // KPI, seri harian, dan daftar klip dibaca dari store job yang sama.
+  const kpis = buildKpis(jobs, quotaUsed)
+  const recentClips = listClips(jobs).slice(0, 5)
+  const series = jobsByDay(jobs, period === '7' ? 7 : 30)
+  const seriesMax = Math.max(1, ...series)
   const seriesTotal = series.reduce((sum, value) => sum + value, 0)
   const axis =
     period === '7' ? ['6 hari lalu', '3 hari lalu', 'Hari ini'] : ['1 Nov', '15 Nov', 'Hari ini']
@@ -264,11 +249,11 @@ function Overview({ period, quotaUsed }: { period: '7' | '30'; quotaUsed: number
                 </tr>
               </thead>
               <tbody>
-                {LIBRARY.slice(0, 5).map((c) => (
-                  <tr key={c.id}>
+                {recentClips.map((c) => (
+                  <tr key={c.key}>
                     <td>
-                      {c.clip ? (
-                        <Link to={`/review/vlb-9f1?clip=${c.clip - 1}`}>{c.title}</Link>
+                      {c.preview !== null ? (
+                        <Link to={`/review/${c.jobId}?clip=${c.preview}`}>{c.title}</Link>
                       ) : (
                         <span className="muted" title="Klip arsip ini tidak punya file pratinjau di prototipe">
                           {c.title}
@@ -336,12 +321,12 @@ function Overview({ period, quotaUsed }: { period: '7' | '30'; quotaUsed: number
   )
 }
 
-function Library() {
+function Library({ jobs }: { jobs: Job[] }) {
   const [filter, setFilter] = useState<'all' | 'pass' | 'review'>('all')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<'baru' | 'skor'>('baru')
   const needle = query.trim().toLowerCase()
-  const filtered = LIBRARY.filter((c) => filter === 'all' || c.status === filter).filter(
+  const filtered = listClips(jobs).filter((c) => filter === 'all' || c.status === filter).filter(
     (c) => !needle || `${c.title} ${c.project} ${c.platform}`.toLowerCase().includes(needle),
   )
   const items = sort === 'baru' ? filtered : [...filtered].sort((a, b) => b.v - a.v)
@@ -398,8 +383,7 @@ function Library() {
       ) : (
         <div className="library-grid">
           {items.map((c) => {
-            const clipIndex = c.clip ? c.clip - 1 : null
-            const preview = clipIndex === null ? null : CLIPS[clipIndex]
+            const preview = c.preview === null ? null : CLIPS[c.preview]
             const card = (
               <>
                 <div className={`lib-thumb${preview ? '' : ' blank'}`}>
@@ -413,18 +397,18 @@ function Library() {
                 <div className="lib-body">
                   <span className="t">{c.title}</span>
                   <span className="m">
-                    <span>{c.id}</span>
+                    <span>{c.key}</span>
                     <span>{c.when}</span>
                   </span>
                 </div>
               </>
             )
-            return clipIndex === null ? (
-              <div key={c.id} className="lib-card is-archive">
+            return preview === null ? (
+              <div key={c.key} className="lib-card is-archive">
                 {card}
               </div>
             ) : (
-              <Link key={c.id} to={`/review/vlb-9f1?clip=${clipIndex}`} className="lib-card">
+              <Link key={c.key} to={`/review/${c.jobId}?clip=${c.preview}`} className="lib-card">
                 {card}
               </Link>
             )
@@ -435,7 +419,11 @@ function Library() {
   )
 }
 
-function Analytics({ notify }: { notify: (message: string) => void }) {
+function Analytics({ notify, jobs }: { notify: (message: string) => void; jobs: Job[] }) {
+  const clips = listClips(jobs)
+  const acceptRate =
+    clips.length === 0 ? 0 : Math.round((clips.filter((c) => c.status === 'pass').length / clips.length) * 100)
+
   return (
     <div className="dash-grid">
       <div className="stack">
@@ -464,7 +452,7 @@ function Analytics({ notify }: { notify: (message: string) => void }) {
               ))}
               <tr>
                 <td>Total job</td>
-                <td className="td-mono">42</td>
+                <td className="td-mono">{jobs.length}</td>
                 <td className="td-mono">9:41</td>
                 <td className="muted">≤ 12:00</td>
               </tr>
@@ -524,7 +512,7 @@ function Analytics({ notify }: { notify: (message: string) => void }) {
             </div>
             <div className="field-inline">
               <span>Klip dipakai</span>
-              <span className="mono tiny">61%</span>
+              <span className="mono tiny">{acceptRate}%</span>
             </div>
             <div className="field-inline">
               <span>Koreksi hook</span>
@@ -622,7 +610,9 @@ function Templates({ notify }: { notify: (message: string) => void }) {
   )
 }
 
-function AiOps() {
+function AiOps({ jobs }: { jobs: Job[] }) {
+  const reviewClips = listClips(jobs).filter((c) => c.status === 'review')
+
   return (
     <div className="dash-grid">
       <div className="stack">
@@ -655,7 +645,7 @@ function AiOps() {
         <div className="card" style={{ overflow: 'hidden' }}>
           <div className="panel-head">
             <span className="panel-title">Perlu review manusia</span>
-            <span className="badge badge-review">3 klip</span>
+            <span className="badge badge-review">{reviewClips.length} klip</span>
           </div>
           <table className="table">
             <thead>
@@ -667,16 +657,16 @@ function AiOps() {
               </tr>
             </thead>
             <tbody>
-              {LIBRARY.filter((c) => c.status === 'review').map((c) => (
-                <tr key={c.id}>
+              {reviewClips.map((c) => (
+                <tr key={c.key}>
                   <td>{c.title}</td>
                   <td>
                     <span className="badge badge-review">review</span>
                   </td>
                   <td className="muted">Hook di bawah ambang</td>
                   <td>
-                    {c.clip ? (
-                      <Link to={`/review/vlb-9f1?clip=${c.clip - 1}`} className="tiny">
+                    {c.preview !== null ? (
+                      <Link to={`/review/${c.jobId}?clip=${c.preview}`} className="tiny">
                         Tinjau →
                       </Link>
                     ) : (

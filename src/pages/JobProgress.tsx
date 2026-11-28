@@ -4,6 +4,7 @@ import { CLIPS, STAGES } from '../data'
 import { Icon, MarketingNav } from '../components/ui'
 import { usePageMeta } from '../lib/meta'
 import { QUOTA_LIMIT, readQuotaUsed } from '../lib/quota'
+import { completeJob, readJobs } from '../lib/jobs'
 
 const TOTAL = STAGES.reduce((sum, s) => sum + s.seconds, 0)
 
@@ -14,12 +15,15 @@ export default function JobProgress() {
   )
 
   const { id } = useParams()
+  const jobId = id ?? 'vlb-9f1'
   const [params] = useSearchParams()
   const platform = params.get('platform') ?? 'TikTok'
   const resolution = params.get('resolution') ?? '1080p'
   const cost = params.get('cost')
-  const [elapsed, setElapsed] = useState(0)
-  const [done, setDone] = useState(false)
+  // Job yang sudah selesai tidak diulang dari 0% saat halamannya dibuka lagi.
+  const [job] = useState(() => readJobs().find((item) => item.id === jobId))
+  const [elapsed, setElapsed] = useState(() => (job?.completedAt ? TOTAL : 0))
+  const [done, setDone] = useState(Boolean(job?.completedAt))
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -37,6 +41,11 @@ export default function JobProgress() {
     return () => window.clearInterval(timer)
   }, [done])
 
+  // Job masuk store begitu simulasi selesai, sehingga muncul di dashboard dan library.
+  useEffect(() => {
+    if (done) completeJob(jobId)
+  }, [done, jobId])
+
   const activeIndex = useMemo(() => {
     let acc = 0
     for (let i = 0; i < STAGES.length; i++) {
@@ -49,7 +58,7 @@ export default function JobProgress() {
   const remaining = Math.max(0, TOTAL - elapsed)
   const pct = Math.round((elapsed / TOTAL) * 100)
   const clipOneReady = elapsed > STAGES[0].seconds + STAGES[1].seconds + 2
-  const reviewHref = `/review/${id ?? 'vlb-9f1'}?platform=${encodeURIComponent(platform)}&resolution=${encodeURIComponent(resolution)}&clip=0${cost ? `&cost=${encodeURIComponent(cost)}` : ''}`
+  const reviewHref = `/review/${jobId}?platform=${encodeURIComponent(platform)}&resolution=${encodeURIComponent(resolution)}&clip=0${cost ? `&cost=${encodeURIComponent(cost)}` : ''}`
 
   return (
     <>
@@ -65,10 +74,10 @@ export default function JobProgress() {
               ← Kembali ke library
             </Link>
             <h1 className="h2" style={{ marginTop: 10, fontSize: 26 }}>
-              Podcast #214 — Retensi &amp; Hook
+              {job?.project ?? 'Podcast #214'} — Retensi &amp; Hook
             </h1>
             <p className="tiny muted" style={{ marginTop: 4 }}>
-              Job {id ?? 'vlb-9f1'} · YouTube · 1:02:14 · {resolution} · {platform}
+              Job {jobId} · YouTube · 1:02:14 · {resolution} · {platform}
               {cost ? ` · ${cost} menit kuota` : ''} · sisa {Math.max(0, QUOTA_LIMIT - readQuotaUsed())} menit
             </p>
           </div>

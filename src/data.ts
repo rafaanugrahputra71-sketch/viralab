@@ -123,17 +123,6 @@ export const STAGES: Stage[] = [
   { key: 'render', label: 'Merender 3 klip', detail: '1080×1920 · NVENC · 6,5 Mbps', seconds: 8 },
 ]
 
-export const KPIS = [
-  { label: 'Job minggu ini', value: '42', delta: '+12%', note: 'vs minggu lalu' },
-  { label: 'Klip dihasilkan', value: '118', delta: '+8%', note: '3,1 per job' },
-  { label: 'Accept rate', value: '61%', delta: '−3 pp', note: 'klip dipakai' },
-  { label: 'Menit terpakai', value: '1.240', delta: '62%', note: 'dari 2.000 kuota' },
-]
-
-export const DAILY_JOBS = [
-  2, 3, 4, 3, 5, 4, 6, 5, 4, 6, 7, 5, 6, 4, 5, 6, 8, 7, 5, 6, 4, 5, 6, 4, 6, 5, 7, 6, 8, 6,
-]
-
 export const STAGE_LATENCY = [
   { name: 'ingest', value: 130, label: '2:10', p50: '1:48', p95: '2:10' },
   { name: 'asr', value: 150, label: '2:30', p50: '2:05', p95: '2:30' },
@@ -146,17 +135,6 @@ export const AI_QUALITY = [
   { label: 'MAE retensi', value: '8,4 pp', delta: '−1,1 pp' },
   { label: 'Klip perlu review', value: '3', delta: 'dari 118' },
   { label: 'Koreksi hook', value: '19%', delta: '−4 pp' },
-]
-
-// `clip` menunjuk ke indeks CLIPS yang punya file pratinjau; entri arsip lain
-// bernilai null supaya dashboard tidak menautkan ke klip yang salah.
-export const LIBRARY = [
-  { id: 'c-118', title: 'Mitos jam upload', project: 'Podcast #214', v: 0.81, status: 'pass', platform: 'TikTok', when: 'Hari ini', clip: 1 },
-  { id: 'c-117', title: 'Tiga detik pertama', project: 'Podcast #214', v: 0.74, status: 'pass', platform: 'Reels', when: 'Hari ini', clip: 2 },
-  { id: 'c-116', title: 'Kenapa tidak FYP', project: 'Podcast #214', v: 0.69, status: 'review', platform: 'Shorts', when: 'Hari ini', clip: 3 },
-  { id: 'c-115', title: 'Harga naik, tetap laku', project: 'Webinar Q4', v: 0.77, status: 'pass', platform: 'TikTok', when: 'Kemarin', clip: null },
-  { id: 'c-114', title: 'Deal pertama saya', project: 'Vlog Studio', v: 0.72, status: 'pass', platform: 'Reels', when: 'Kemarin', clip: null },
-  { id: 'c-113', title: 'Brief klien yang buruk', project: 'Webinar Q4', v: 0.64, status: 'review', platform: 'Shorts', when: '2 hari lalu', clip: null },
 ]
 
 export const TEAM = [

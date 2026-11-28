@@ -6,6 +6,8 @@ import type { Clip } from '../data'
 import { Icon, MarketingNav } from '../components/ui'
 import { usePageMeta } from '../lib/meta'
 import { QUOTA_LIMIT, readQuotaUsed } from '../lib/quota'
+import { readJobs } from '../lib/jobs'
+import type { Job } from '../lib/jobs'
 import { useToast } from '../lib/toast'
 
 // File unduhan yang tersedia dirender 1080×1920 dengan hook varian 1, jadi pilihan
@@ -80,11 +82,28 @@ function clampEdit(clip: Clip, raw: Partial<EditState> | undefined): EditState {
   return { inPoint, outPoint, hookIndex: OUTPUT.hookIndex }
 }
 
-function loadState(): { edits: Record<string, EditState>; renders: Record<string, RenderSnap> } {
+// Klip yang ditinjau mengikuti job: judul, skor, QC, dan platform datang dari store job,
+// sedangkan berkas pratinjau/hook/caption tetap memakai aset contoh yang ditunjuk `preview`.
+function clipsForJob(job: Job | undefined): Clip[] {
+  if (!job || job.clips.length === 0) return CLIPS
+  return job.clips.map((item, position) => {
+    const source = CLIPS[item.preview ?? position % CLIPS.length] ?? CLIPS[0]
+    return {
+      ...source,
+      index: position + 1,
+      title: item.title,
+      vScore: item.v,
+      qc: item.qc,
+      platform: item.platform,
+    }
+  })
+}
+
+function loadState(clips: Clip[]): { edits: Record<string, EditState>; renders: Record<string, RenderSnap> } {
   const state = { edits: {} as Record<string, EditState>, renders: {} as Record<string, RenderSnap> }
   try {
     const parsed = JSON.parse(window.localStorage.getItem(STORE_KEY) ?? '{}') as StoredState
-    for (const clip of CLIPS) {
+    for (const clip of clips) {
       const storedEdit = parsed.edits?.[clip.id]
       if (storedEdit) state.edits[clip.id] = clampEdit(clip, storedEdit)
       const storedSnap = parsed.renders?.[clip.id]
@@ -103,20 +122,22 @@ export default function Review() {
   )
   const { id } = useParams()
   const [params, setParams] = useSearchParams()
+  const jobId = id ?? 'vlb-9f1'
+  const job = readJobs().find((item) => item.id === jobId)
+  const clips = clipsForJob(job)
   const requestedClip = Number(params.get('clip') ?? 0)
   const initialClip = Number.isFinite(requestedClip)
-    ? Math.min(CLIPS.length - 1, Math.max(0, Math.trunc(requestedClip)))
+    ? Math.min(clips.length - 1, Math.max(0, Math.trunc(requestedClip)))
     : 0
-  const jobId = id ?? 'vlb-9f1'
-  const [stored] = useState(loadState)
+  const [stored] = useState(() => loadState(clips))
   const [selected, setSelected] = useState(initialClip)
   const [edits, setEdits] = useState<Record<string, EditState>>(stored.edits)
   const [renders, setRenders] = useState<Record<string, RenderSnap>>(stored.renders)
   const [lastDiff, setLastDiff] = useState<{ clipId: string; prev: RenderSnap; next: RenderSnap } | null>(null)
   const [dragging, setDragging] = useState<'in' | 'out' | null>(null)
-  const [template, setTemplate] = useState(CLIPS[0].template)
+  const [template, setTemplate] = useState(clips[0].template)
   const [caption, setCaption] = useState('bold-pop')
-  const [platform, setPlatform] = useState(params.get('platform') ?? CLIPS[0].platform)
+  const [platform, setPlatform] = useState(params.get('platform') ?? clips[0].platform)
   const [rendering, setRendering] = useState(false)
   const { toast, notify } = useToast(2600)
   const [playing, setPlaying] = useState(false)
@@ -142,10 +163,10 @@ export default function Review() {
     if (clipParam === null) return
     const next = Number(clipParam)
     if (!Number.isFinite(next)) return
-    setSelected(Math.min(CLIPS.length - 1, Math.max(0, Math.trunc(next))))
-  }, [clipParam])
+    setSelected(Math.min(clips.length - 1, Math.max(0, Math.trunc(next))))
+  }, [clipParam, clips.length])
 
-  const clip = CLIPS[selected]
+  const clip = clips[Math.min(selected, clips.length - 1)]
   const draft = edits[clip.id] ?? baseEdit(clip)
   const applied = renders[clip.id] ?? snapOf(clip, baseEdit(clip))
   const draftScore = projectedScore(clip, draft)
@@ -155,7 +176,7 @@ export default function Review() {
   const hook = clip.hookVariants[draft.hookIndex]
   const diff = lastDiff && lastDiff.clipId === clip.id ? lastDiff : null
   const hasSaved =
-    Object.keys(renders).length > 0 || CLIPS.some((c) => !isSameEdit(edits[c.id] ?? baseEdit(c), baseEdit(c)))
+    Object.keys(renders).length > 0 || clips.some((c) => !isSameEdit(edits[c.id] ?? baseEdit(c), baseEdit(c)))
   const clipCost = Number(params.get('cost')) || 62
   const quotaLeft = Math.max(0, QUOTA_LIMIT - readQuotaUsed())
 
@@ -194,7 +215,7 @@ export default function Review() {
   }
 
   function downloadAll() {
-    CLIPS.forEach((item, index) => {
+    clips.forEach((item, index) => {
       window.setTimeout(() => {
         const link = document.createElement('a')
         link.href = item.video
@@ -204,7 +225,7 @@ export default function Review() {
         link.remove()
       }, index * 400)
     })
-    notify('Mengunduh 3 klip MP4 1080×1920.')
+    notify(`Mengunduh ${clips.length} klip MP4 1080×1920.`)
   }
 
   function selectClip(index: number) {
@@ -305,8 +326,8 @@ export default function Review() {
               Tiga klip, sudah diedit.
             </h1>
             <p className="tiny muted" style={{ marginTop: 4 }}>
-              Job {jobId} · Podcast #214 · {OUTPUT.key} · {platform} · lane priority · selesai 9:41 dari estimasi
-              11:00
+              Job {jobId} · {job?.project ?? 'Podcast #214'} · {OUTPUT.key} · {platform} · lane priority · selesai
+              9:41 dari estimasi 11:00
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -327,7 +348,7 @@ export default function Review() {
         <div className="review-shell">
           <section>
             <div className="clip-grid">
-              {CLIPS.map((c, i) => {
+              {clips.map((c, i) => {
                 const cardDraft = edits[c.id] ?? baseEdit(c)
                 const cardApplied = renders[c.id] ?? snapOf(c, baseEdit(c))
                 const cardHook = c.hookVariants[cardDraft.hookIndex]
@@ -369,7 +390,7 @@ export default function Review() {
                   yang sama. Klip ketiga lolos di ambang bawah, jadi ditandai perlu review.
                 </p>
                 <div style={{ display: 'grid', gap: 10 }}>
-                  {CLIPS.map((c, i) => {
+                  {clips.map((c, i) => {
                     const appliedScore = (renders[c.id] ?? snapOf(c, baseEdit(c))).vScore
                     const rerendered = Boolean(renders[c.id]) && !isSameEdit(renders[c.id] ?? baseEdit(c), baseEdit(c))
                     return (

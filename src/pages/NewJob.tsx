@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { CLIPS, PRICING } from '../data'
 import { Icon, MarketingNav } from '../components/ui'
-import { QUOTA_LIMIT, readQuotaUsed, spendQuota } from '../lib/quota'
+import { QUOTA_LIMIT, readQuotaUsed } from '../lib/quota'
+import { createJob } from '../lib/jobs'
 import { usePageMeta } from '../lib/meta'
 
 const PLATFORMS = ['TikTok', 'Reels', 'Shorts']
@@ -54,14 +55,15 @@ export default function NewJob() {
       )
       return
     }
-    spendQuota(quota)
+    // Job baru dan pemotongan kuota masuk ke store yang sama dalam satu langkah.
+    const job = createJob({ project: 'Podcast #214', platform, resolution: selected.key, minutes: quota })
     const query = new URLSearchParams({
       platform,
       resolution: selected.key,
       cost: String(quota),
       clip: '0',
     })
-    navigate(`/job/vlb-9f1?${query.toString()}`)
+    navigate(`/job/${job.id}?${query.toString()}`)
   }
 
   return (
