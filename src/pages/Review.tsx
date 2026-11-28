@@ -52,6 +52,11 @@ function snapOf(clip: Clip, edit: EditState): RenderSnap {
   return { ...edit, vScore: projectedScore(clip, edit) }
 }
 
+// Tanpa render/trim, skor yang tampil adalah skor klip dari job apa adanya.
+function baseSnap(clip: Clip): RenderSnap {
+  return { ...baseEdit(clip), vScore: clip.vScore }
+}
+
 function isSameEdit(a: EditState, b: EditState) {
   return a.inPoint === b.inPoint && a.outPoint === b.outPoint && a.hookIndex === b.hookIndex
 }
@@ -90,6 +95,7 @@ function clipsForJob(job: Job | undefined): Clip[] {
     const source = CLIPS[item.preview ?? position % CLIPS.length] ?? CLIPS[0]
     return {
       ...source,
+      id: item.id,
       index: position + 1,
       title: item.title,
       vScore: item.v,
@@ -168,7 +174,7 @@ export default function Review() {
 
   const clip = clips[Math.min(selected, clips.length - 1)]
   const draft = edits[clip.id] ?? baseEdit(clip)
-  const applied = renders[clip.id] ?? snapOf(clip, baseEdit(clip))
+  const applied = renders[clip.id] ?? baseSnap(clip)
   const draftScore = projectedScore(clip, draft)
   const dirty = !isSameEdit(draft, applied)
   const draftLength = draft.outPoint - draft.inPoint
@@ -300,7 +306,7 @@ export default function Review() {
   }
 
   function rerender() {
-    const prev = renders[clip.id] ?? snapOf(clip, baseEdit(clip))
+    const prev = renders[clip.id] ?? baseSnap(clip)
     const next = snapOf(clip, draft)
     setRendering(true)
     window.setTimeout(() => {
@@ -350,7 +356,7 @@ export default function Review() {
             <div className="clip-grid">
               {clips.map((c, i) => {
                 const cardDraft = edits[c.id] ?? baseEdit(c)
-                const cardApplied = renders[c.id] ?? snapOf(c, baseEdit(c))
+                const cardApplied = renders[c.id] ?? baseSnap(c)
                 const cardHook = c.hookVariants[cardDraft.hookIndex]
                 return (
                   <button
@@ -391,7 +397,7 @@ export default function Review() {
                 </p>
                 <div style={{ display: 'grid', gap: 10 }}>
                   {clips.map((c, i) => {
-                    const appliedScore = (renders[c.id] ?? snapOf(c, baseEdit(c))).vScore
+                    const appliedScore = (renders[c.id] ?? baseSnap(c)).vScore
                     const rerendered = Boolean(renders[c.id]) && !isSameEdit(renders[c.id] ?? baseEdit(c), baseEdit(c))
                     return (
                     <button
