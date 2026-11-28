@@ -1,0 +1,11 @@
+# dependensi & hasil build
+node_modules/
+dist/
+tsconfig.tsbuildinfo
+
+# artefak QA
+shots/
+m8-timeline.png
+m9-after-reset.png
+*.log
+.DS_Store
