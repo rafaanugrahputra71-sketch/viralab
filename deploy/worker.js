@@ -6,6 +6,7 @@ const FILE_PATH = /\.[a-z0-9]{2,5}$/i
 const APP_ROUTES = [
   /^\/$/,
   /^\/new\/?$/,
+  /^\/clip\/?$/,
   /^\/job\/[^/]+\/?$/,
   /^\/review\/[^/]+\/?$/,
   /^\/app(\/.*)?$/,

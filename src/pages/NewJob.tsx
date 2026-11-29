@@ -198,6 +198,9 @@ export default function NewJob() {
               <button className="btn btn-primary btn-lg" type="submit">
                 Buat klip <Icon name="arrow" size={15} />
               </button>
+              <Link to="/clip" className="btn btn-lg">
+                Klip video nyata
+              </Link>
               <Link to="/" className="btn btn-lg">
                 Batal
               </Link>

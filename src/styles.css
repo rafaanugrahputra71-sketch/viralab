@@ -1232,6 +1232,23 @@ ul {
   gap: 16px;
 }
 
+/* Pratinjau file sumber di /clip: jangan dipotong 9:16 dan jangan ditimpa
+   overlay gradient yang menutupi kontrol pemutar. */
+.clip-player {
+  background: #000;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  line-height: 0;
+}
+
+.clip-player video {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+}
+
 .player {
   position: relative;
   aspect-ratio: 9 / 16;
