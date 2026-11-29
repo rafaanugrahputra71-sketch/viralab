@@ -12,6 +12,8 @@ export default function JobProgress() {
   usePageMeta(
     'Memproses job · Viralab',
     'Progres per tahap: ingest, transkripsi, pencarian momen viral, lalu render tiga klip.',
+    window.location.pathname,
+    true,
   )
 
   const { id } = useParams()

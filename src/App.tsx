@@ -4,6 +4,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 
 const Landing = lazy(() => import('./pages/Landing'))
 const NewJob = lazy(() => import('./pages/NewJob'))
+const RealClip = lazy(() => import('./pages/RealClip'))
 const JobProgress = lazy(() => import('./pages/JobProgress'))
 const Review = lazy(() => import('./pages/Review'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
@@ -44,6 +45,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/new" element={<NewJob />} />
+          <Route path="/clip" element={<RealClip />} />
           <Route path="/job/:id" element={<JobProgress />} />
           <Route path="/review/:id" element={<Review />} />
           <Route path="/app/*" element={<Dashboard />} />
