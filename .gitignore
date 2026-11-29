@@ -2,6 +2,9 @@
 node_modules/
 dist/
 tsconfig.tsbuildinfo
+*.tsbuildinfo
+.vite/
+coverage/
 
 # artefak QA
 shots/
@@ -9,3 +12,8 @@ m8-timeline.png
 m9-after-reset.png
 *.log
 .DS_Store
+
+# rahasia lokal
+.env
+.env.*
+!.env.example
