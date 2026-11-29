@@ -3,7 +3,12 @@ import { Footer, Icon, MarketingNav } from '../components/ui'
 import { usePageMeta } from '../lib/meta'
 
 export default function NotFound() {
-  usePageMeta('Halaman tidak ditemukan · Viralab', 'Alamat ini tidak ada di Viralab. Kembali ke beranda atau dashboard.')
+  usePageMeta(
+    'Halaman tidak ditemukan · Viralab',
+    'Alamat ini tidak ada di Viralab. Kembali ke beranda atau dashboard.',
+    window.location.pathname,
+    true,
+  )
   return (
     <>
       <MarketingNav cta="Buat klip" />

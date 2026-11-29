@@ -40,7 +40,7 @@ export default function Dashboard() {
   const segment = pathname.split('/')[2] as TabKey | undefined
   const tab: TabKey = NAV.some((n) => n.key === segment) ? (segment as TabKey) : 'overview'
   const meta = TAB_META[tab]
-  usePageMeta(`${meta.title} · Viralab`, meta.sub)
+  usePageMeta(`${meta.title} · Viralab`, meta.sub, window.location.pathname, true)
   const [period, setPeriod] = useState<'7' | '30'>('7')
   const [quotaUsed, setQuotaUsedState] = useState(readQuotaUsed)
   const [jobs, setJobs] = useState(readJobs)

@@ -154,6 +154,8 @@ export default function Review() {
   usePageMeta(
     'Review klip · Viralab',
     'Tinjau klip job, atur potongan, salin caption, dan unduh MP4 1080×1920.',
+    window.location.pathname,
+    true,
   )
   const { id } = useParams()
   const jobId = id ?? ''
