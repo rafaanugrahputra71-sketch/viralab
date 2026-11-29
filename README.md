@@ -63,3 +63,7 @@ Jangan deploy sebelum build dan smoke test lolos.
 - `src/lib/quota.ts` — satu sumber angka kuota
 - `deploy/worker.js` — Worker: SPA fallback, 404 asli, dan Range media
 - `scripts/smoke-worker.mjs` — smoke test kontrak Worker
+
+## Continuous integration
+
+Setiap push dan pull request ke `main` menjalankan `npm ci`, `npm run build`, dan `npm run smoke` lewat GitHub Actions.
