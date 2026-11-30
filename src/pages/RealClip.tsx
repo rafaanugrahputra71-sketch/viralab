@@ -6,15 +6,14 @@ import { usePageMeta } from '../lib/meta'
 /** Potongan terpendek yang masih masuk akal untuk satu klip. */
 const MIN_CLIP = 0.5
 const VIDEO_BITRATE = 5_000_000
-/** captureStream masih menyertakan frame yang sudah antre saat stop(), jadi berhenti satu frame lebih awal. */
-const STOP_LEAD = 1 / 30
-/** Cukup rapat untuk satu frame 30 fps, tanpa callback frame yang perlu dibersihkan. */
-const STOP_POLL_MS = 16
+const DEFAULT_FRAME = 1 / 30
 const OUTPUT_NAME = 'viralab-clip.webm'
+
+type FrameMeta = { mediaTime: number }
 
 type CaptureVideo = HTMLVideoElement & {
   captureStream?: () => MediaStream
-  requestVideoFrameCallback?: (callback: () => void) => number
+  requestVideoFrameCallback?: (callback: (now: number, meta: FrameMeta) => void) => number
 }
 
 function fmt(seconds: number) {
@@ -245,6 +244,33 @@ export default function RealClip() {
     })
   }
 
+  /**
+   * Panjang satu frame sumber. captureStream masih menyertakan frame yang sudah antre
+   * saat stop(), jadi rekaman berhenti satu frame lebih awal — nilainya harus ikut
+   * frame rate sumber agar tetap satu frame pada 30 maupun 60 fps.
+   */
+  function frameDuration(video: CaptureVideo) {
+    return new Promise<number>((resolve) => {
+      if (typeof video.requestVideoFrameCallback !== 'function') {
+        resolve(DEFAULT_FRAME)
+        return
+      }
+      const times: number[] = []
+      const timer = window.setTimeout(() => resolve(DEFAULT_FRAME), 500)
+      const sample = (_now: number, meta: FrameMeta) => {
+        times.push(meta.mediaTime)
+        if (times.length < 3) {
+          video.requestVideoFrameCallback?.(sample)
+          return
+        }
+        window.clearTimeout(timer)
+        const span = (times[2] - times[0]) / 2
+        resolve(Number.isFinite(span) && span > 0 ? clamp(span, 1 / 240, 1 / 15) : DEFAULT_FRAME)
+      }
+      video.requestVideoFrameCallback(sample)
+    })
+  }
+
   function seekTo(video: HTMLVideoElement, position: number) {
     if (Math.abs(video.currentTime - position) < 0.01) return Promise.resolve()
     return new Promise<void>((resolve, reject) => {
@@ -379,13 +405,16 @@ export default function RealClip() {
     }
 
     // Waktu berjalan mengikuti posisi video, bukan jam dinding: seek lambat atau
-    // tab yang di-throttle tidak lagi memotong klip sebelum waktunya.
+    // tab yang di-throttle tidak lagi memotong klip sebelum waktunya. Berhenti satu
+    // frame sumber lebih awal karena captureStream masih menyertakan frame antre.
+    const lead = await frameDuration(video)
+    if (recorder.state === 'inactive') return
     intervalRef.current = window.setInterval(() => {
       if (recorder.state === 'inactive') return
       const played = clamp(video.currentTime - start, 0, length)
       setProgress(Math.min(99, Math.round((played / length) * 100)))
-      if (video.currentTime >= end - STOP_LEAD || video.ended) stop()
-    }, STOP_POLL_MS)
+      if (video.currentTime >= end - lead || video.ended) stop()
+    }, Math.max(4, Math.round(lead * 500)))
 
     // Jaring pengaman bila pemutaran macet: hentikan dan laporkan, jangan diam-diam
     // menghasilkan klip yang terpotong.
