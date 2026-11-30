@@ -390,8 +390,6 @@ export default function RealClip() {
       : elementStream
     if (canvasTrack) elementStream.getVideoTracks().forEach((track) => track.stop())
     streamRef.current = stream
-    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: VIDEO_BITRATE })
-    recorderRef.current = recorder
 
     // Salin frame video ke canvas tepat satu kali per frame sumber.
     const draw = () => {
@@ -399,6 +397,9 @@ export default function RealClip() {
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
       canvasTrack.requestFrame?.()
     }
+
+    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: VIDEO_BITRATE })
+    recorderRef.current = recorder
 
     const chunks: Blob[] = []
     let failure = ''
@@ -481,6 +482,10 @@ export default function RealClip() {
       return
     }
 
+    // Panjang frame sumber diukur dulu: nilainya dipakai untuk jeda pembaruan
+    // progres dan jaring pengaman, dan memastikan pemutaran sudah berjalan.
+    const lead = await frameDuration(video)
+
     // Tanpa pre-roll, frame pertama bisa jadi frame diam yang sama dengan titik
     // masuk; minta frame kedua supaya pemutaran terbukti sudah maju.
     const target = await frameAtOrAfter(video, start, warmup > 0 ? 1 : 2)
@@ -493,14 +498,20 @@ export default function RealClip() {
     // akan tampil, jadi rekaman dimulai sedekat mungkin dengan awal timeline.
     await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
     recorder.start(250)
-    const first = target
+    // Dorong frame titik masuk tepat setelah recorder mulai. Frame pertama inilah
+    // yang dulu ditunda/dibuang encoder: dengan mendorongnya seketika, jam track
+    // video mulai di frame titik masuk, jadi tidak ada celah durasi di awal klip
+    // dan isi klip tidak bergeser sesudah titik masuk. Dua kali supaya frame yang
+    // dibuang encoder tidak menyisakan celah waktu di awal.
+    draw()
+    window.setTimeout(draw, 2)
+    const first = start
     if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(pump)
     else window.requestAnimationFrame(() => pump(performance.now()))
 
     // Waktu berjalan mengikuti posisi video, bukan jam dinding: seek lambat atau
     // tab yang di-throttle tidak lagi memotong klip sebelum waktunya. Panjang frame
     // sumber dipakai sebagai jeda pembaruan progres.
-    const lead = await frameDuration(video)
     // start() di atas mempersempit tipe state; setelah await nilainya bisa berubah.
     if ((recorder.state as RecordingState) === 'inactive') return
     intervalRef.current = window.setInterval(() => {
