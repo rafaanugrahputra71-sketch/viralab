@@ -6,6 +6,10 @@ import { usePageMeta } from '../lib/meta'
 /** Potongan terpendek yang masih masuk akal untuk satu klip. */
 const MIN_CLIP = 0.5
 const VIDEO_BITRATE = 5_000_000
+/** captureStream masih menyertakan frame yang sudah antre saat stop(), jadi berhenti satu frame lebih awal. */
+const STOP_LEAD = 1 / 30
+/** Cukup rapat untuk satu frame 30 fps, tanpa callback frame yang perlu dibersihkan. */
+const STOP_POLL_MS = 16
 const OUTPUT_NAME = 'viralab-clip.webm'
 
 type CaptureVideo = HTMLVideoElement & {
@@ -377,10 +381,11 @@ export default function RealClip() {
     // Waktu berjalan mengikuti posisi video, bukan jam dinding: seek lambat atau
     // tab yang di-throttle tidak lagi memotong klip sebelum waktunya.
     intervalRef.current = window.setInterval(() => {
+      if (recorder.state === 'inactive') return
       const played = clamp(video.currentTime - start, 0, length)
       setProgress(Math.min(99, Math.round((played / length) * 100)))
-      if (video.currentTime >= end - 0.03 || video.ended) stop()
-    }, 100)
+      if (video.currentTime >= end - STOP_LEAD || video.ended) stop()
+    }, STOP_POLL_MS)
 
     // Jaring pengaman bila pemutaran macet: hentikan dan laporkan, jangan diam-diam
     // menghasilkan klip yang terpotong.
