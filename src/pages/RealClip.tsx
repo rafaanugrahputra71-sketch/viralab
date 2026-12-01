@@ -8,7 +8,6 @@ const MIN_CLIP = 0.5
 const VIDEO_BITRATE = 5_000_000
 /** Bagian yang diputar sebelum titik masuk agar pemutaran sudah berjalan saat merekam. */
 const WARMUP = 0.2
-const DEFAULT_FRAME = 1 / 30
 const OUTPUT_NAME = 'viralab-clip.webm'
 
 type FrameMeta = { mediaTime: number }
@@ -249,52 +248,21 @@ export default function RealClip() {
   }
 
   /**
-   * Panjang satu frame sumber. captureStream masih menyertakan frame yang sudah antre
-   * saat stop(), jadi rekaman berhenti satu frame lebih awal — nilainya harus ikut
-   * frame rate sumber agar tetap satu frame pada 30 maupun 60 fps.
+   * Tunggu frame pertama pada/setelah `time` tampil, lalu kembalikan waktu medianya.
+   * Saat dipanggil pemutaran sudah berjalan, jadi frame diam hasil seek tidak cocok.
    */
-  function frameDuration(video: CaptureVideo) {
-    return new Promise<number>((resolve) => {
-      if (typeof video.requestVideoFrameCallback !== 'function') {
-        resolve(DEFAULT_FRAME)
-        return
-      }
-      const times: number[] = []
-      const timer = window.setTimeout(() => resolve(DEFAULT_FRAME), 500)
-      const sample = (_now: number, meta: FrameMeta) => {
-        times.push(meta.mediaTime)
-        if (times.length < 3) {
-          video.requestVideoFrameCallback?.(sample)
-          return
-        }
-        window.clearTimeout(timer)
-        const span = (times[2] - times[0]) / 2
-        resolve(Number.isFinite(span) && span > 0 ? clamp(span, 1 / 240, 1 / 15) : DEFAULT_FRAME)
-      }
-      video.requestVideoFrameCallback(sample)
-    })
-  }
-
-  /**
-   * Tunggu frame pertama pada/setelah `time` tampil. Rekaman dimulai tepat di frame
-   * itu, saat pemutaran sudah berjalan — bukan pada frame diam hasil seek.
-   */
-  function frameAtOrAfter(video: CaptureVideo, time: number, need = 1) {
+  function frameAtOrAfter(video: CaptureVideo, time: number) {
     return new Promise<number | null>((resolve) => {
       if (typeof video.requestVideoFrameCallback !== 'function') {
         resolve(video.currentTime)
         return
       }
-      let seen = 0
       const timer = window.setTimeout(() => resolve(null), 2000)
       const check = (_now: number, meta: FrameMeta) => {
         if (meta.mediaTime + 0.001 >= time) {
-          seen += 1
-          if (seen >= need) {
-            window.clearTimeout(timer)
-            resolve(meta.mediaTime)
-            return
-          }
+          window.clearTimeout(timer)
+          resolve(meta.mediaTime)
+          return
         }
         video.requestVideoFrameCallback?.(check)
       }
@@ -420,26 +388,6 @@ export default function RealClip() {
       setError(message)
     }
 
-    // Salin tiap frame yang tampil ke canvas, lalu hentikan rekaman tepat di titik
-    // keluar: frame pada/pasca `end` tidak ikut direkam, jadi isi klip tidak
-    // melewati titik keluar walau penghentian recorder butuh waktu. Frame yang
-    // sudah didorong sebagai frame titik masuk tidak disalin ulang, supaya tidak
-    // muncul sebagai frame ganda.
-    let drawn = start
-    const pump = (_now: number, meta?: FrameMeta) => {
-      if ((recorder.state as RecordingState) === 'inactive') return
-      if (meta && meta.mediaTime + 0.0005 >= end) {
-        stop()
-        return
-      }
-      if (!meta || meta.mediaTime > drawn + 0.0005) {
-        draw()
-        if (meta) drawn = meta.mediaTime
-      }
-      if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(pump)
-      else window.requestAnimationFrame(() => pump(performance.now()))
-    }
-
     recorder.ondataavailable = (event) => {
       if (event.data && event.data.size > 0) chunks.push(event.data)
     }
@@ -480,6 +428,10 @@ export default function RealClip() {
       link.remove()
     }
 
+    // Tanpa pre-roll video masih diam di titik masuk, jadi frame diam itulah frame
+    // titik masuk: bekukan sebelum pemutaran menggeser gambarnya.
+    if (start === 0) draw()
+
     video.addEventListener('ended', onEnded)
     try {
       await video.play()
@@ -488,56 +440,52 @@ export default function RealClip() {
       return
     }
 
-    // Panjang frame sumber diukur dulu: nilainya dipakai untuk jeda pembaruan
-    // progres dan jaring pengaman, dan memastikan pemutaran sudah berjalan.
-    const lead = await frameDuration(video)
-
-    // Tanpa pre-roll, frame pertama bisa jadi frame diam yang sama dengan titik
-    // masuk; minta frame kedua supaya pemutaran terbukti sudah maju.
-    const target = await frameAtOrAfter(video, start, warmup > 0 ? 1 : 2)
+    const target = await frameAtOrAfter(video, start)
     if (target === null) {
       abort('Pemutaran tidak berjalan saat klip dibuat. Coba lagi.')
       return
     }
 
-    // Bekukan frame titik masuk sekarang juga. Menunggu animation frame berikutnya
-    // memakan ~1 frame (33 ms pada 30 fps) dan pemutaran sudah maju ke frame
-    // sesudahnya, jadi menyalin video langsung setelah jeda itu bisa melewatkan
-    // frame titik masuk. Yang direkam selalu frame yang dibekukan ini.
-    const held = document.createElement('canvas')
-    held.width = canvas.width
-    held.height = canvas.height
-    const heldCtx = held.getContext('2d')
-    heldCtx?.drawImage(video, 0, 0, held.width, held.height)
-    drawn = target
-
-    // Mulai pada animation frame berikutnya: track video menangkap frame yang baru
-    // akan tampil, jadi rekaman dimulai sedekat mungkin dengan awal timeline.
+    // Salin frame titik masuk ke canvas sekarang juga: pemutaran sudah berjalan,
+    // jadi menunda berarti frame itu terlewat.
+    if (start > 0) draw()
     await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
     recorder.start(250)
-    // Dorong frame titik masuk yang sudah dibekukan tepat setelah recorder mulai.
-    // Encoder menahan frame pertama selama ia menyala, jadi frame ini yang tampil
-    // paling awal dan isi klip mulai tepat di titik masuk. Satu dorongan saja:
-    // mengulanginya membuat frame itu terlihat dua kali lebih lama.
-    if (ctx && canvasTrack && heldCtx) {
-      ctx.drawImage(held, 0, 0, canvas.width, canvas.height)
-      canvasTrack.requestFrame?.()
+    // Encoder menahan frame pertama sampai ia menyala; dorong isi canvas sekali
+    // saja supaya klip mulai tepat di titik masuk tanpa frame ganda.
+    canvasTrack?.requestFrame?.()
+
+    // Salin tiap frame yang tampil, lalu berhenti tepat di titik keluar: frame
+    // pada/pasca `end` tidak ikut direkam. Frame titik masuk dilewati karena
+    // `drawn` sudah di target.
+    let drawn = start === 0 ? 0 : target
+    const pump = (_now: number, meta?: FrameMeta) => {
+      if (recorder.state === 'inactive') return
+      if (meta && meta.mediaTime + 0.0005 >= end) {
+        stop()
+        return
+      }
+      if (!meta || meta.mediaTime > drawn + 0.0005) {
+        draw()
+        if (meta) drawn = meta.mediaTime
+      }
+      if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(pump)
+      else window.requestAnimationFrame(() => pump(performance.now()))
     }
     if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(pump)
     else window.requestAnimationFrame(() => pump(performance.now()))
 
     // Waktu berjalan mengikuti posisi video, bukan jam dinding: seek lambat atau
-    // tab yang di-throttle tidak lagi memotong klip sebelum waktunya. Panjang frame
-    // sumber dipakai sebagai jeda pembaruan progres.
+    // tab yang di-throttle tidak lagi memotong klip sebelum waktunya.
     // start() di atas mempersempit tipe state; setelah await nilainya bisa berubah.
-    if ((recorder.state as RecordingState) === 'inactive') return
+    if (recorder.state === 'inactive') return
     intervalRef.current = window.setInterval(() => {
       if (recorder.state === 'inactive') return
       const played = clamp(video.currentTime - target, 0, length)
       setProgress(Math.min(99, Math.round((played / length) * 100)))
       // Pump sudah menghentikan tepat di titik keluar; ini hanya jaring pengaman.
       if (video.currentTime >= end + 0.5 || video.ended) stop()
-    }, Math.max(4, Math.round(lead * 500)))
+    }, 100)
 
     // Jaring pengaman bila pemutaran macet: hentikan dan laporkan, jangan diam-diam
     // menghasilkan klip yang terpotong.
