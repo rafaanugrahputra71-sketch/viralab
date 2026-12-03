@@ -298,10 +298,21 @@ export default function RealClip() {
       return
     }
 
-    // Stream elemen dipakai langsung: recorder menyala saat video masih diam di
-    // titik masuk, jadi track video mulai dari frame itu juga tanpa dorongan
-    // manual dan tanpa frame ganda.
+    // Stream elemen dipakai langsung. Pada video ber-audio, track audio ditahan
+    // sampai frame pertama tampil supaya frame diam tidak berulang di awal.
     const stream = captureStream.call(video)
+    const videoTrack = stream.getVideoTracks()[0]
+    if (!videoTrack) {
+      setRecording(false)
+      setError('Peramban tidak memberi track video untuk direkam. Coba peramban lain.')
+      return
+    }
+    const hasAudio = stream.getAudioTracks().length > 0
+    if (hasAudio) {
+      stream.getAudioTracks().forEach((track) => {
+        track.enabled = false
+      })
+    }
     streamRef.current = stream
 
     const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: VIDEO_BITRATE })
@@ -367,22 +378,16 @@ export default function RealClip() {
     }
 
     video.addEventListener('ended', onEnded)
-    // Tunggu encoder benar-benar menyala sebelum pemutaran dilepas: frame yang
-    // datang sebelum encoder siap bisa terbuang.
-    const started = new Promise<void>((resolve) => {
-      const timer = window.setTimeout(resolve, 500)
-      recorder.onstart = () => {
-        window.clearTimeout(timer)
-        resolve()
-      }
-    })
-    recorder.start(250)
-    await started
 
     // Pump hanya mengawasi titik keluar: frame pada/pasca `end` menghentikan
-    // rekaman. Pump dipasang sebelum pemutaran dilepas supaya tidak terlewat.
+    // rekaman.
     const pump = (_now: number, meta?: FrameMeta) => {
       if (recorder.state === 'inactive') return
+      if (hasAudio) {
+        stream.getAudioTracks().forEach((track) => {
+          track.enabled = true
+        })
+      }
       if (meta && meta.mediaTime + 0.0005 >= end) {
         stop()
         return
@@ -390,20 +395,58 @@ export default function RealClip() {
       if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(pump)
       else window.requestAnimationFrame(() => pump(performance.now()))
     }
-    if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(pump)
-    else window.requestAnimationFrame(() => pump(performance.now()))
+    const watchEnd = () => {
+      if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(pump)
+      else window.requestAnimationFrame(() => pump(performance.now()))
+    }
 
-    try {
-      await video.play()
-    } catch {
-      abort('Pemutaran diblokir peramban. Tekan putar pada video sekali, lalu coba klip lagi.')
-      return
+    if (hasAudio) {
+      // Audio ditahan sampai frame pertama tampil supaya frame diam tidak
+      // berulang, tetapi recorder sudah menyala saat pemutaran mulai supaya
+      // frame pertama tidak terlewat.
+      const beginRecording = () => {
+        if (recorder.state !== 'inactive') return
+        recorder.start(250)
+        watchEnd()
+      }
+      video.addEventListener('play', beginRecording, { once: true })
+
+      try {
+        await video.play()
+      } catch {
+        video.removeEventListener('play', beginRecording)
+        abort('Pemutaran diblokir peramban. Tekan putar pada video sekali, lalu coba klip lagi.')
+        return
+      }
+      if (recorder.state === 'inactive') {
+        video.removeEventListener('play', beginRecording)
+        abort('Peramban belum siap merekam. Coba klip lagi.')
+        return
+      }
+    } else {
+      // Tanpa audio tidak ada jam track yang menahan frame diam, jadi tunggu
+      // encoder menyala lalu lepas pemutaran; frame pertama ikut terekam.
+      const started = new Promise<void>((resolve) => {
+        const timer = window.setTimeout(resolve, 500)
+        recorder.onstart = () => {
+          window.clearTimeout(timer)
+          resolve()
+        }
+      })
+      recorder.start(250)
+      await started
+      watchEnd()
+
+      try {
+        await video.play()
+      } catch {
+        abort('Pemutaran diblokir peramban. Tekan putar pada video sekali, lalu coba klip lagi.')
+        return
+      }
     }
 
     // Waktu berjalan mengikuti posisi video, bukan jam dinding: seek lambat atau
     // tab yang di-throttle tidak lagi memotong klip sebelum waktunya.
-    // start() di atas mempersempit tipe state; setelah await nilainya bisa berubah.
-    if (recorder.state === 'inactive') return
     intervalRef.current = window.setInterval(() => {
       if (recorder.state === 'inactive') return
       const played = clamp(video.currentTime - start, 0, length)
